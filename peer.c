@@ -59,6 +59,22 @@ enet_peer_throttle_configure (ENetPeer * peer, enet_uint32 interval, enet_uint32
     enet_peer_queue_outgoing_command (peer, & command, NULL, 0, 0);
 }
 
+/** Returns the mean round-trip time (in milliseconds) on the given peer.
+    Stable accessor for the otherwise-internal ENetPeer.roundTripTime field
+    so callers can read it without mirroring the entire struct layout
+    (Bamboo Phase-7 W7.4 — telemetry helper for HUD-RTT display).
+
+    @param peer peer to query (must be non-NULL)
+    @returns peer -> roundTripTime, in milliseconds. For a peer that has
+             not yet completed its first RTT measurement the lsalzman
+             default is ENET_PEER_DEFAULT_ROUND_TRIP_TIME (500).
+*/
+enet_uint32
+enet_peer_get_round_trip_time (ENetPeer * peer)
+{
+    return peer -> roundTripTime;
+}
+
 int
 enet_peer_throttle (ENetPeer * peer, enet_uint32 rtt)
 {
