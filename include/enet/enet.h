@@ -88,6 +88,22 @@ typedef struct _ENetAddress
    enet_uint16 port;
 } ENetAddress;
 
+/** Upper bound on the number of datagrams a single enet_socket_send_batch call
+    coalesces into one sendmmsg syscall on Linux. Acts as a kill-switch: define
+    it to 1 before including enet.h to fall back to de-facto single sends. */
+#ifndef ENET_SOCKET_BATCH_MAX
+#define ENET_SOCKET_BATCH_MAX 64
+#endif
+
+/** One outgoing datagram for enet_socket_send_batch: a destination address plus
+    a scatter-gather buffer list (same ENetBuffer layout as enet_socket_send). */
+typedef struct _ENetSocketMessage
+{
+    const ENetAddress * address;
+    const ENetBuffer  * buffers;
+    size_t              bufferCount;
+} ENetSocketMessage;
+
 /**
  * Packet flag bit constants.
  *
@@ -502,6 +518,7 @@ ENET_API int        enet_socket_listen (ENetSocket, int);
 ENET_API ENetSocket enet_socket_accept (ENetSocket, ENetAddress *);
 ENET_API int        enet_socket_connect (ENetSocket, const ENetAddress *);
 ENET_API int        enet_socket_send (ENetSocket, const ENetAddress *, const ENetBuffer *, size_t);
+ENET_API int        enet_socket_send_batch (ENetSocket, ENetSocketMessage *, size_t);
 ENET_API int        enet_socket_receive (ENetSocket, ENetAddress *, ENetBuffer *, size_t);
 ENET_API int        enet_socket_wait (ENetSocket, enet_uint32 *, enet_uint32);
 ENET_API int        enet_socket_set_option (ENetSocket, ENetSocketOption, int);

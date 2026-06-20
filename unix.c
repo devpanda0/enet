@@ -4,6 +4,12 @@
 */
 #ifndef _WIN32
 
+/* sendmmsg / struct mmsghdr (used by enet_socket_send_batch) are GNU
+   extensions on Linux -- must be requested before any system header. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/ioctl.h>
@@ -464,7 +470,7 @@ enet_socket_send (ENetSocket socket,
     msgHdr.msg_iovlen = bufferCount;
 
     sentLength = sendmsg (socket, & msgHdr, MSG_NOSIGNAL);
-    
+
     if (sentLength == -1)
     {
        if (errno == EWOULDBLOCK)
@@ -474,6 +480,56 @@ enet_socket_send (ENetSocket socket,
     }
 
     return sentLength;
+}
+
+int
+enet_socket_send_batch (ENetSocket socket,
+                        ENetSocketMessage * messages,
+                        size_t messageCount)
+{
+    struct mmsghdr mmsgs [ENET_SOCKET_BATCH_MAX];
+    struct sockaddr_in sins [ENET_SOCKET_BATCH_MAX];
+    int sent;
+    size_t i;
+
+    if (messageCount > ENET_SOCKET_BATCH_MAX)
+      messageCount = ENET_SOCKET_BATCH_MAX;
+
+    memset (mmsgs, 0, sizeof (struct mmsghdr) * messageCount);
+
+    for (i = 0; i < messageCount; ++ i)
+    {
+        struct msghdr * h = & mmsgs [i].msg_hdr;
+
+        if (messages [i].address != NULL)
+        {
+            memset (& sins [i], 0, sizeof (struct sockaddr_in));
+
+            sins [i].sin_family = AF_INET;
+            sins [i].sin_port = ENET_HOST_TO_NET_16 (messages [i].address -> port);
+            sins [i].sin_addr.s_addr = messages [i].address -> host;
+
+            h -> msg_name = & sins [i];
+            h -> msg_namelen = sizeof (struct sockaddr_in);
+        }
+
+        /* ENetBuffer shares the struct iovec layout -- same cast as
+           enet_socket_send above. */
+        h -> msg_iov = (struct iovec *) messages [i].buffers;
+        h -> msg_iovlen = messages [i].bufferCount;
+    }
+
+    sent = sendmmsg (socket, mmsgs, (unsigned int) messageCount, MSG_NOSIGNAL);
+
+    if (sent < 0)
+    {
+       if (errno == EWOULDBLOCK)
+         return 0;
+
+       return -1;
+    }
+
+    return sent;   /* number of datagrams successfully sent */
 }
 
 int

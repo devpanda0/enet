@@ -357,6 +357,35 @@ enet_socket_send (ENetSocket socket,
 }
 
 int
+enet_socket_send_batch (ENetSocket socket,
+                        ENetSocketMessage * messages,
+                        size_t messageCount)
+{
+    int total = 0;
+    size_t i;
+
+    /* No sendmmsg on Windows -- fall back to a loop over enet_socket_send.
+       Return value matches the sendmmsg contract: count of datagrams sent. */
+    for (i = 0; i < messageCount; ++ i)
+    {
+        int n = enet_socket_send (socket,
+                                  messages [i].address,
+                                  messages [i].buffers,
+                                  messages [i].bufferCount);
+
+        if (n < 0)
+          return (total > 0) ? total : -1;
+
+        if (n == 0)
+          break;          /* EWOULDBLOCK -- send the rest on the next tick */
+
+        ++ total;
+    }
+
+    return total;
+}
+
+int
 enet_socket_receive (ENetSocket socket,
                      ENetAddress * address,
                      ENetBuffer * buffers,
