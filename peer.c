@@ -349,6 +349,12 @@ enet_peer_reset_queues (ENetPeer * peer)
     enet_peer_reset_outgoing_commands (peer, & peer -> sentReliableCommands);
     enet_peer_reset_outgoing_commands (peer, & peer -> outgoingCommands);
     enet_peer_reset_outgoing_commands (peer, & peer -> outgoingSendReliableCommands);
+    /* The O(1) reliable-backlog mirror tracks exactly these three lists, so the
+       central bulk-free point must zero it. This covers every caller of
+       enet_peer_reset_queues (enet_peer_reset, enet_peer_disconnect and
+       enet_peer_disconnect_now), closing the disconnect-path counter drift. */
+    peer -> reliableBacklogBytes = 0;
+    peer -> reliableBacklogCount = 0;
     enet_peer_reset_incoming_commands (peer, & peer -> dispatchedCommands);
 
     if (peer -> channels != NULL && peer -> channelCount > 0)
@@ -441,8 +447,9 @@ enet_peer_reset (ENetPeer * peer)
     peer -> roundTripTimeVariance = 0;
     peer -> mtu = peer -> host -> mtu;
     peer -> reliableDataInTransit = 0;
-    peer -> reliableBacklogBytes = 0;
-    peer -> reliableBacklogCount = 0;
+    /* reliableBacklogBytes/reliableBacklogCount are zeroed by the
+       enet_peer_reset_queues call at the end of this function (central bulk-free
+       point), so no separate reset is needed here. */
     peer -> outgoingReliableSequenceNumber = 0;
     peer -> windowSize = ENET_PROTOCOL_MAXIMUM_WINDOW_SIZE;
     peer -> incomingUnsequencedGroup = 0;
