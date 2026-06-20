@@ -305,6 +305,8 @@ typedef struct _ENetPeer
    enet_uint32   mtu;
    enet_uint32   windowSize;
    enet_uint32   reliableDataInTransit;
+   enet_uint32   reliableBacklogBytes;   /* O(1) mirror: sum of fragmentLength of reliable commands across all 3 outgoing lists */
+   enet_uint32   reliableBacklogCount;   /* O(1) mirror: count of reliable commands across all 3 outgoing lists */
    enet_uint16   outgoingReliableSequenceNumber;
    ENetList      acknowledgements;
    ENetList      sentReliableCommands;

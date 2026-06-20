@@ -441,6 +441,8 @@ enet_peer_reset (ENetPeer * peer)
     peer -> roundTripTimeVariance = 0;
     peer -> mtu = peer -> host -> mtu;
     peer -> reliableDataInTransit = 0;
+    peer -> reliableBacklogBytes = 0;
+    peer -> reliableBacklogCount = 0;
     peer -> outgoingReliableSequenceNumber = 0;
     peer -> windowSize = ENET_PROTOCOL_MAXIMUM_WINDOW_SIZE;
     peer -> incomingUnsequencedGroup = 0;
@@ -719,6 +721,16 @@ enet_peer_setup_outgoing_command (ENetPeer * peer, ENetOutgoingCommand * outgoin
       enet_list_insert (enet_list_end (& peer -> outgoingSendReliableCommands), outgoingCommand);
     else
       enet_list_insert (enet_list_end (& peer -> outgoingCommands), outgoingCommand);
+
+    /* O(1) reliable-backlog mirror: same FLAG_ACKNOWLEDGE filter as the
+       symmetric -= in enet_protocol_remove_sent_reliable_command (protocol.c).
+       Counts reliable commands across all 3 outgoing lists; reset to 0 in
+       enet_peer_reset. */
+    if (outgoingCommand -> command.header.command & ENET_PROTOCOL_COMMAND_FLAG_ACKNOWLEDGE)
+    {
+        peer -> reliableBacklogBytes += outgoingCommand -> fragmentLength;
+        peer -> reliableBacklogCount += 1;
+    }
 }
 
 ENetOutgoingCommand *

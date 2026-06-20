@@ -279,6 +279,18 @@ enet_protocol_remove_sent_reliable_command (ENetPeer * peer, enet_uint16 reliabl
        }
     }
 
+    /* O(1) reliable-backlog mirror: symmetric -= to the += in
+       enet_peer_setup_outgoing_command (peer.c). Same FLAG_ACKNOWLEDGE filter so
+       the counter can never drift. NOTE: distinct from reliableDataInTransit,
+       which only tracks sent (in-flight) bytes; the timeout-resend path
+       (further below) decrements reliableDataInTransit but keeps the command in
+       the backlog, so it must NOT touch these counters. */
+    if (outgoingCommand -> command.header.command & ENET_PROTOCOL_COMMAND_FLAG_ACKNOWLEDGE)
+    {
+        peer -> reliableBacklogBytes -= outgoingCommand -> fragmentLength;
+        peer -> reliableBacklogCount -= 1;
+    }
+
     enet_free (outgoingCommand);
 
     if (enet_list_empty (& peer -> sentReliableCommands))
