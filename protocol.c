@@ -2,6 +2,7 @@
  @file  protocol.c
  @brief ENet protocol functions
 */
+#include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #define ENET_BUILDING_LIB 1
@@ -1598,14 +1599,31 @@ enet_protocol_check_outgoing_commands (ENetHost * host, ENetPeer * peer, ENetLis
     return canPing;
 }
 
+/* Flush the accumulated outgoing datagrams in one batched syscall (sendmmsg on
+   Linux, a send loop on Windows). Resets the accumulator on success. Returns 0
+   on success or EWOULDBLOCK (>= 0 from the batch call); -1 on a real error, so
+   the caller can propagate it exactly like the former single enet_socket_send. */
+static int
+enet_protocol_flush_send_batch (ENetHost * host)
+{
+    if (host -> sendBatchCount > 0)
+    {
+        if (enet_socket_send_batch (host -> socket, host -> sendBatchMessages, host -> sendBatchCount) < 0)
+          return -1;
+        host -> sendBatchCount = 0;
+    }
+    return 0;
+}
+
 static int
 enet_protocol_send_outgoing_commands (ENetHost * host, ENetEvent * event, int checkForTimeouts)
 {
     enet_uint8 headerData [sizeof (ENetProtocolHeader) + sizeof (enet_uint32)];
     ENetProtocolHeader * header = (ENetProtocolHeader *) headerData;
-    int sentLength = 0;
     size_t shouldCompress = 0;
     ENetList sentUnreliableCommands;
+
+    host -> sendBatchCount = 0;
 
     enet_list_clear (& sentUnreliableCommands);
 
@@ -1635,7 +1653,15 @@ enet_protocol_send_outgoing_commands (ENetHost * host, ENetEvent * event, int ch
             enet_protocol_check_timeouts (host, currentPeer, event) == 1)
         {
             if (event != NULL && event -> type != ENET_EVENT_TYPE_NONE)
+            {
+              /* Wire identity: in the original, every datagram accumulated for
+                 earlier peers was already on the wire before this early return.
+                 Flush the pending batch so the same datagrams go out here. A
+                 flush error is non-fatal vs. the disconnect event we must
+                 deliver, so we keep returning 1. */
+              enet_protocol_flush_send_batch (host);
               return 1;
+            }
             else
               goto nextPeer;
         }
@@ -1724,23 +1750,50 @@ enet_protocol_send_outgoing_commands (ENetHost * host, ENetEvent * event, int ch
             host -> bufferCount = 2;
         }
 
-        currentPeer -> lastSendTime = host -> serviceTime;
+        /* Linearize this datagram into a persistent batch slot. host->buffers is
+           reused for the next peer, so the bytes (incl. the stack header and any
+           compressed/checksummed payload) must be copied out to live until the
+           batch is flushed via enet_socket_send_batch. */
+        {
+            size_t bi = host -> sendBatchCount;
+            enet_uint8 * dst = host -> sendBatchData [bi];
+            size_t total = 0;
+            for (size_t k = 0; k < host -> bufferCount; ++ k)
+            {
+                memcpy (dst + total, host -> buffers [k].data, host -> buffers [k].dataLength);
+                total += host -> buffers [k].dataLength;
+            }
+            assert (total <= ENET_PROTOCOL_MAXIMUM_MTU);
+            host -> sendBatchBuffer [bi].data = dst;
+            host -> sendBatchBuffer [bi].dataLength = total;
+            host -> sendBatchAddress [bi] = currentPeer -> address;
+            host -> sendBatchMessages [bi].address = & host -> sendBatchAddress [bi];
+            host -> sendBatchMessages [bi].buffers = & host -> sendBatchBuffer [bi];
+            host -> sendBatchMessages [bi].bufferCount = 1;
+            host -> sendBatchCount ++;
+            host -> totalSentData += total;
+        }
 
-        sentLength = enet_socket_send (host -> socket, & currentPeer -> address, host -> buffers, host -> bufferCount);
+        currentPeer -> lastSendTime = host -> serviceTime;
 
         enet_protocol_remove_sent_unreliable_commands (currentPeer, & sentUnreliableCommands);
 
-        if (sentLength < 0)
-          return -1;
-
-        host -> totalSentData += sentLength;
         host -> totalSentPackets ++;
+
+        if (host -> sendBatchCount == ENET_SOCKET_BATCH_MAX &&
+            enet_protocol_flush_send_batch (host) < 0)
+          return -1;
 
     nextPeer:
         if (currentPeer -> flags & ENET_PEER_FLAG_CONTINUE_SENDING)
           continueSending = sendPass + 1;
     }
-   
+
+    /* Flush whatever remains after both loops (the common case: fewer than
+       ENET_SOCKET_BATCH_MAX datagrams accumulated across all peers). */
+    if (enet_protocol_flush_send_batch (host) < 0)
+      return -1;
+
     return 0;
 }
 

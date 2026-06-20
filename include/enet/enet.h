@@ -410,6 +410,14 @@ typedef struct _ENetHost
    size_t               duplicatePeers;              /**< optional number of allowed peers from duplicate IPs, defaults to ENET_PROTOCOL_MAXIMUM_PEER_ID */
    size_t               maximumPacketSize;           /**< the maximum allowable packet size that may be sent or received on a peer */
    size_t               maximumWaitingData;          /**< the maximum aggregate amount of buffer space a peer may use waiting for packets to be delivered */
+   /* I/O batching: persistent slots, since host->buffers is reused per peer.
+      Each outgoing datagram is linearized into its own sendBatchData slot so it
+      survives until the batch is flushed via enet_socket_send_batch. */
+   enet_uint8           sendBatchData [ENET_SOCKET_BATCH_MAX][ENET_PROTOCOL_MAXIMUM_MTU];
+   ENetBuffer           sendBatchBuffer [ENET_SOCKET_BATCH_MAX];   /* 1 iovec per message (linearized) */
+   ENetAddress          sendBatchAddress [ENET_SOCKET_BATCH_MAX];
+   ENetSocketMessage    sendBatchMessages [ENET_SOCKET_BATCH_MAX];
+   size_t               sendBatchCount;
 } ENetHost;
 
 /**
